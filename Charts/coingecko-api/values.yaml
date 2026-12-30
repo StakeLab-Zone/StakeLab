@@ -1,21 +1,28 @@
 redis:
   image: redis
-  tag: latest
-  password: yourpassword
-  aofEnabled: no
-  allowEmptyPassword: no
+  tag: "8"
+  # Used by both Redis and the API. Set one of: password, existingSecret, or allowEmptyPassword: true
+  password: ""
+  # Name of an existing secret that has a "redis-password" key
+  existingSecret: ""
+  aofEnabled: false
+  allowEmptyPassword: false
   port: 6379
+  # Set to false to use your own Redis, at coingeckoApi.redisHost
   enabled: true
 
 coingeckoApi:
   image: ghcr.io/charlesjudith/get-crypto-prices
-  tag: 0.0.10
+  tag: 0.0.12
   replicaCount: 1
-  redisPort: 6379 
-  redisHost: localhost
+  redisPort: 6379
+  redisHost: redis
   redisDb: 1
   servicePort: 8000
+  # Seconds before a price is refreshed
   cacheExpirationTime: 300
+  # Seconds a price is kept to be served while CoinGecko is unavailable
+  staleExpirationTime: 86400
   strategy:
     maxSurge: 1
     maxUnavailable: 0

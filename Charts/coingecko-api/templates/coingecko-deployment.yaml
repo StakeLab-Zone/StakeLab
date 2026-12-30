@@ -1,3 +1,4 @@
+{{- $redisSecret := include "coingecko-api.redisSecretName" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,26 +7,27 @@ metadata:
     app: coingecko-api
 spec:
   {{- if not .Values.autoscaling.enabled }}
-  replicas: {{ .Values.replicaCount }}
+  replicas: {{ .Values.coingeckoApi.replicaCount }}
   {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: {{ .Values.coingeckoApi.strategy.maxSurge }}
+      maxUnavailable: {{ .Values.coingeckoApi.strategy.maxUnavailable }}
   selector:
     matchLabels:
       app: coingecko-api
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
       annotations:
+        # Restart the pods when the password changes
+        checksum/redis-password: {{ .Values.redis.password | toString | sha256sum }}
+        {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- end }}
       labels:
         app: coingecko-api
     spec:
-      replicas: {{ .Values.coingeckoApi.replicaCount }}
-      strategy:
-        type: RollingUpdate
-        rollingUpdate:
-          maxSurge: {{ .Values.coingeckoApi.strategy.maxSurge }}
-          maxUnavailable: {{ .Values.coingeckoApi.strategy.maxUnavailable }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -43,33 +45,44 @@ spec:
               value: {{ .Values.coingeckoApi.redisPort | quote }}
             - name: REDIS_HOST
               value: {{ .Values.coingeckoApi.redisHost | quote }}
+            - name: REDIS_DB
+              value: {{ .Values.coingeckoApi.redisDb | quote }}
+            {{- if $redisSecret }}
             - name: REDIS_PASSWORD
-              value: {{ .Values.coingeckoApi.redisPassword | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $redisSecret }}
+                  key: redis-password
+            {{- end }}
             - name: CACHE_EXPIRATION_TIME
-              value: {{ .Values.coingeckoApi.cacheExpirationTime | quote }}
+              value: {{ .Values.coingeckoApi.cacheExpirationTime | int | quote }}
+            - name: STALE_EXPIRATION_TIME
+              value: {{ .Values.coingeckoApi.staleExpirationTime | int | quote }}
           ports:
             - name: coingecko-api
               containerPort: {{ .Values.coingeckoApi.servicePort }}
               protocol: TCP
+          # /health fails when Redis is down. Restarting the API would not help,
+          # so only readiness depends on it.
           livenessProbe:
-            httpGet:
-              path: /health
+            tcpSocket:
               port: coingecko-api
           readinessProbe:
             httpGet:
               path: /health
               port: coingecko-api
+            timeoutSeconds: 3
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-            {{- with .Values.nodeSelector }}
-            nodeSelector:
-              {{- toYaml . | nindent 8 }}
-            {{- end }}
-            {{- with .Values.affinity }}
-            affinity:
-              {{- toYaml . | nindent 8 }}
-            {{- end }}
-            {{- with .Values.tolerations }}
-            tolerations:
-              {{- toYaml . | nindent 8 }}
-            {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

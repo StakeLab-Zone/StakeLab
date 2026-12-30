@@ -60,3 +60,16 @@ Create the name of the service account to use
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{/*
+Name of the secret that holds the Redis password. Empty when Redis has no password.
+*/}}
+{{- define "coingecko-api.redisSecretName" -}}
+{{- if .Values.redis.existingSecret }}
+{{- .Values.redis.existingSecret }}
+{{- else if .Values.redis.password }}
+{{- include "coingecko-api.fullname" . }}-redis
+{{- else if not .Values.redis.allowEmptyPassword }}
+{{- fail "Set redis.password or redis.existingSecret, or redis.allowEmptyPassword=true to run Redis without a password" }}
+{{- end }}
+{{- end }}

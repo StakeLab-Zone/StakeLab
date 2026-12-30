@@ -1,4 +1,5 @@
-{{ if .Values.redis.enabled }}
+{{- if .Values.redis.enabled }}
+{{- $redisSecret := include "coingecko-api.redisSecretName" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,18 +7,19 @@ metadata:
   labels:
     {{- include "coingecko-api.labels" . | nindent 4 }}
 spec:
-  {{- if not .Values.autoscaling.enabled }}
-  replicas: {{ .Values.replicaCount }}
-  {{- end }}
+  # Each Redis pod would have its own cache
+  replicas: 1
   selector:
     matchLabels:
       app: redis
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
       annotations:
+        # Restart the pods when the password changes
+        checksum/redis-password: {{ .Values.redis.password | toString | sha256sum }}
+        {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- end }}
       labels:
         app: redis
     spec:
@@ -31,31 +33,42 @@ spec:
         - name: redis
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          image: "{{ .Values.redis.image }}"
+          image: "{{ .Values.redis.image }}:{{ .Values.redis.tag }}"
           imagePullPolicy: {{ .Values.pullPolicy }}
+          args:
+            - --port
+            - {{ .Values.redis.port | quote }}
+            - --appendonly
+            - {{ ternary "yes" "no" .Values.redis.aofEnabled | quote }}
+            {{- if $redisSecret }}
+            - --requirepass
+            - $(REDIS_PASSWORD)
           env:
             - name: REDIS_PASSWORD
-              value: {{ .Values.redis.password | quote }}
-            - name: REDIS_AOF_ENABLED
-              value: {{ .Values.redis.aofEnabled | quote }}
-            - name: ALLOW_EMPTY_PASSWORD
-              value: {{ .Values.redis.allowEmptyPassword | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $redisSecret }}
+                  key: redis-password
+            {{- end }}
           ports:
             - name: redis
               containerPort: {{ .Values.redis.port }}
               protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: redis
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-            {{- with .Values.nodeSelector }}
-            nodeSelector:
-              {{- toYaml . | nindent 8 }}
-            {{- end }}
-            {{- with .Values.affinity }}
-            affinity:
-              {{- toYaml . | nindent 8 }}
-            {{- end }}
-            {{- with .Values.tolerations }}
-            tolerations:
-              {{- toYaml . | nindent 8 }}
-            {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
 {{- end }}
